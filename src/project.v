@@ -76,7 +76,11 @@ assign uio_out = 0;
 assign uio_oe  = 0;
 wire _unused_ok = &{ena, ui_in[7:3], uio_in};
 
-wire reset = ~rst_n;
+// Reset is registered once so its large fan-out starts from a flop rather than
+// straight from the input pad. Everything leaves reset one clock after rst_n.
+reg reset;
+always @(posedge clk)
+  reset <= ~rst_n;
 
 hvsync_generator hvsync_gen(
   .clk(clk),
