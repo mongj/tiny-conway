@@ -76,6 +76,7 @@ async def start(dut, ui=0):
     dut.rst_n.value = 0
     await ClockCycles(dut.clk, 10)
     dut.rst_n.value = 1
+    await ClockCycles(dut.clk, 1)  # reset is registered inside the design
     return Vga(dut)
 
 
