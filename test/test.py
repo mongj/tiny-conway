@@ -10,9 +10,9 @@ V_TOTAL = V_DISPLAY + V_FRONT + V_SYNC + V_BACK
 FRAME = H_TOTAL * V_TOTAL
 
 # Board geometry (matches project.v)
-COLS, ROWS = 24, 12
-CELL = 26
-X0, Y0 = 8, 84
+COLS, ROWS = 32, 10
+CELL = 20
+X0, Y0 = 0, 140
 
 
 def life(board):

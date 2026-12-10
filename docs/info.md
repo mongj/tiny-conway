@@ -9,17 +9,17 @@ You can also include images in this folder and reference them in the markdown. E
 
 ## How it works
 
-Conway's Game of Life on a 24x12 toroidal board, drawn on a 640x480 VGA display (26x26 pixel cells).
+Conway's Game of Life on a 32x10 toroidal board, drawn on a 640x480 VGA display (20x20 pixel cells).
 Based on Ciro Cattuto's VGA Game of Life, reworked to fit a single GF180 tile:
 
-- The board is stored column-major in a single 288-bit shift ring that rotates on every clock, so cells need
+- The board is stored column-major in a single 320-bit shift ring that rotates on every clock, so cells need
   no write-enable muxes and there is no second "next state" array.
-- Once per generation, during vertical blanking, a 288-clock pass computes the next state. A 47-bit delay line
+- Once per generation, during vertical blanking, a 320-clock pass computes the next state. A 39-bit delay line
   of cells that just left the head of the ring holds the 3x3 neighbourhood of the cell being updated. The new
   value goes back into the tail of the ring. Rows wrap inside each column, and columns wrap through the ring.
-- The display reads a 24-bit line buffer instead of muxing the ring. On the last (blank) scanline of each
+- The display reads a 32-bit line buffer instead of muxing the ring. On the last (blank) scanline of each
   cell row, the buffer captures the next row as its cells pass the head of the ring. On the other lines it
-  rotates once per cell and the beam reads its first bit. This replaces a 288:1 mux, which was about a
+  rotates once per cell and the beam reads its first bit. This replaces a 320:1 mux, which was about a
   quarter of the design's area. Small counters track the beam, so neither the board size nor the cell size
   has to be a power of two.
 

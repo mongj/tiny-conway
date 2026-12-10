@@ -5,7 +5,7 @@
  * SPDX-License-Identifier: Apache-2.0
  *
  * Area-optimised rewrite to fit a single GF180 tile:
- *   - 24x12 toroidal board held in ONE shift ring that rotates every clock
+ *   - 32x10 toroidal board held in ONE shift ring that rotates every clock
  *     (no per-cell write-enable muxes, no second "next state" array)
  *   - the next generation is computed in a single N-clock pass; a short
  *     delay line of recently emitted (old) cells provides the 3x3 window
@@ -29,11 +29,11 @@ module tt_um_mongj_tiny_conway(
 
 // Board is COLS x ROWS, stored column-major: cell index = col * ROWS + row,
 // so the storage stride is S = ROWS. Neither needs to be a power of two.
-parameter COLS = 24, ROWS = 12;               // 24 x 12 board
-parameter CELL = 26;                          // cell size in pixels (8..32)
-parameter X0   = 8;                           // board origin on screen
-parameter Y0   = 84;
-parameter SEED = 16'h00B7;                    // LFSR value at reset: picks a long-lived first board
+parameter COLS = 32, ROWS = 10;               // 32 x 10 board
+parameter CELL = 20;                          // cell size in pixels (8..32)
+parameter X0   = 0;                           // board origin on screen
+parameter Y0   = 140;
+parameter SEED = 16'h01FE;                    // LFSR value at reset: picks a long-lived first board
 
 localparam N       = COLS * ROWS;
 localparam S       = ROWS;
@@ -54,6 +54,10 @@ localparam [31:0] CORN_HI_W  = CELL - 7;      // corner cut-outs are 4 pixels wi
 localparam [4:0]  SUB_LAST   = SUB_LAST_W[4:0];
 localparam [4:0]  ICON_HI    = ICON_HI_W[4:0];
 localparam [4:0]  CORN_HI    = CORN_HI_W[4:0];
+localparam [31:0] COL_LAST_W = COLS - 1;
+localparam [31:0] ROW_LAST_W = ROWS - 1;
+localparam [logC-1:0] COL_LAST = COL_LAST_W[logC-1:0];
+localparam [logS-1:0] ROW_LAST = ROW_LAST_W[logS-1:0];
 
 // ----------------- IO -------------------------
 
@@ -228,7 +232,7 @@ always @(posedge clk) begin
       if (hsub == SUB_LAST) begin
         hsub <= 0;
         hcol <= hcol + 1'b1;
-        if (hcol == COLS - 1) hin <= 0;
+        if (hcol == COL_LAST) hin <= 0;
       end else
         hsub <= hsub + 1'b1;
     end
@@ -241,7 +245,7 @@ always @(posedge clk) begin
         if (vsub == SUB_LAST) begin
           vsub <= 0;
           vrow <= vrow + 1'b1;
-          if (vrow == S - 1) vin <= 0;
+          if (vrow == ROW_LAST) vin <= 0;
         end else
           vsub <= vsub + 1'b1;
       end
