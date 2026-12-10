@@ -5,11 +5,11 @@
  * SPDX-License-Identifier: Apache-2.0
  *
  * Area-optimised rewrite to fit a single GF180 tile:
- *   - 20x10 toroidal board held in ONE shift ring that rotates every clock
+ *   - 24x12 toroidal board held in ONE shift ring that rotates every clock
  *     (no per-cell write-enable muxes, no second "next state" array)
  *   - the next generation is computed in a single N-clock pass; a short
  *     delay line of recently emitted (old) cells provides the 3x3 window
- *   - one N:1 mux reads the ring for display
+ *   - a one-row line buffer feeds the display (no N:1 read mux)
  */
 
 `default_nettype none
@@ -29,11 +29,11 @@ module tt_um_mongj_tiny_conway(
 
 // Board is COLS x ROWS, stored column-major: cell index = col * ROWS + row,
 // so the storage stride is S = ROWS. Neither needs to be a power of two.
-parameter COLS = 20, ROWS = 10;               // 20 x 10 board
-parameter CELL = 32;                          // cell size in pixels (8..32)
-parameter X0   = 0;                           // board origin on screen
-parameter Y0   = 80;
-parameter SEED = 16'h054C;                    // LFSR value at reset: picks a long-lived first board
+parameter COLS = 24, ROWS = 12;               // 24 x 12 board
+parameter CELL = 26;                          // cell size in pixels (8..32)
+parameter X0   = 8;                           // board origin on screen
+parameter Y0   = 84;
+parameter SEED = 16'h00B7;                    // LFSR value at reset: picks a long-lived first board
 
 localparam N       = COLS * ROWS;
 localparam S       = ROWS;
@@ -187,34 +187,54 @@ assign ring_in = in_pass ? (pass_rnd ? rng : next_cell) : head;
 // CELL x CELL pixel cells, board area starts at (X0, Y0). Cell position and the
 // pixel offset inside the cell come from small counters, so neither CELL nor the
 // board size need be a power of two.
+//
+// The ring cannot be read at an arbitrary cell without an N:1 mux, so the
+// display goes through a one-row line buffer instead. The last scanline of each
+// cell row (and the line above the board) is blank apart from the grid, so on
+// that line the buffer captures the next row as its cells pass the ring head:
+// one shift every S clocks, starting at column 0. On the other board lines the
+// buffer rotates once per cell and the beam always reads lb[0]; after COLS
+// rotations it is back where it started. A capture takes at most 2N clocks, so
+// N must be at most 400 (one 800-clock line).
 
 reg [4:0]      hsub, vsub;    // pixel offset inside the cell
 reg [logC-1:0] hcol;
 reg [logS-1:0] vrow;
-reg [logN-1:0] cbase;         // hcol * S
 reg            hin, vin;      // beam is inside the board horizontally / vertically
+reg [COLS-1:0] lb;            // line buffer: lb[0] is the cell under the beam
+reg            cap_on, cap_done;
 
 wire line_end = (pix_x == H_MAX);
 wire v_start  = (pix_y == ((Y0 == 0) ? V_MAX : Y0 - 1));
 
+// capture line: the line above the board, and the last line of every cell row
+wire          cap_line = v_start | (vin & (vsub == SUB_LAST));
+wire [logS:0] cap_row  = v_start ? 0 : {1'b0, vrow} + 1'b1;
+wire          at_row   = ({1'b0, crow} == cap_row);                  // head is in cap_row
+wire          at_col0  = ({{(logN-logS){1'b0}}, cap_row} == {1'b0, e});  // head is (col 0, cap_row)
+wire          last_col = (e >= N - S);                               // head is in the last column
+wire          cap_shift  = cap_line & ~cap_done & (cap_on | at_col0) & at_row;
+wire          disp_shift = hin & vin & ~cap_line & (hsub == SUB_LAST);
+
 always @(posedge clk) begin
   if (reset) begin
-    hin  <= 0; hsub <= 0; hcol <= 0; cbase <= 0;
+    hin  <= 0; hsub <= 0; hcol <= 0;
     vin  <= 0; vsub <= 0; vrow <= 0;
+    cap_on <= 0; cap_done <= 0;
   end else begin
     if (pix_x == X0 - 1 || (X0 == 0 && line_end)) begin
-      hin <= 1; hsub <= 0; hcol <= 0; cbase <= 0;
+      hin <= 1; hsub <= 0; hcol <= 0;
     end else if (hin) begin
       if (hsub == SUB_LAST) begin
         hsub <= 0;
         hcol <= hcol + 1'b1;
-        cbase <= cbase + S[logN-1:0];
         if (hcol == COLS - 1) hin <= 0;
       end else
         hsub <= hsub + 1'b1;
     end
 
     if (line_end) begin
+      cap_on <= 0; cap_done <= 0;
       if (v_start) begin
         vin <= 1; vsub <= 0; vrow <= 0;
       end else if (vin) begin
@@ -225,15 +245,18 @@ always @(posedge clk) begin
         end else
           vsub <= vsub + 1'b1;
       end
+    end else if (cap_shift) begin
+      cap_on   <= ~last_col;
+      cap_done <= last_col;
     end
   end
 end
 
-wire [logN-1:0] cur_idx = cbase + {{(logN-logS){1'b0}}, vrow};   // cell under the beam
+always @(posedge clk)
+  if (cap_shift | disp_shift)
+    lb <= {cap_shift ? head : lb[0], lb[COLS-1:1]};
 
-wire [logN:0]   pdiff = {1'b0, cur_idx} - {1'b0, e};
-wire [logN-1:0] pidx  = pdiff[logN] ? pdiff[logN-1:0] + N : pdiff[logN-1:0];
-wire cell_alive = ring[pidx];
+wire cell_alive = lb[0];
 
 // round "live cell" icon: a (CELL-6)-pixel square with 4-pixel corners cut off
 wire ix_in  = (hsub >= 3) && (hsub <= ICON_HI);
