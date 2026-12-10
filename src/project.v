@@ -40,8 +40,8 @@ localparam S       = ROWS;
 localparam logN    = $clog2(N);
 localparam logC    = $clog2(COLS);
 localparam logS    = $clog2(S);
-localparam F       = 2*S - 1;                 // max forward neighbour offset
-localparam WLEN    = 2*F + 1;                 // window covers offsets -F..+F
+localparam D       = S + 1;                   // centre of the window trails the head by D
+localparam WLEN    = 2*D;                     // window covers offsets -D..+D (head is +D)
 
 localparam FRAMES_PER_GEN = 6;                // 60 Hz / 6 = 10 generations per second
 localparam GEN_LINE       = 490;              // vblank line on which a generation pass runs
@@ -96,7 +96,7 @@ hvsync_generator hvsync_gen(
 reg [N-1:0]    ring;
 reg [WLEN-1:0] win;           // win[j] = value emitted from ring[0] j+1 clocks ago
 reg [logN-1:0] e;
-reg [logS-1:0] crow;          // e mod S: row of the cell at the centre of the window
+reg [logS-1:0] crow;          // e mod S: row of the cell at the ring head
 
 wire head = ring[0];
 wire ring_in;
@@ -120,8 +120,8 @@ wire do_pass   = (pix_y == GEN_LINE) & pass_go;
 wire in_pass   = do_pass & (pix_x < N);
 wire pass_last = do_pass & (pix_x == N - 1);
 
-// e + 1 and e + 1 - 2S, both mod N
-wire [logN:0]   e_sum  = {1'b0, e} + (pass_last ? N - 2*S + 1 : 1);
+// e + 1 and e + 1 - D = e - S, both mod N
+wire [logN:0]   e_sum  = {1'b0, e} + (pass_last ? N - S : 1);
 wire [logN-1:0] e_next = (e_sum >= N) ? e_sum[logN-1:0] - N : e_sum[logN-1:0];
 
 always @(posedge clk) begin
@@ -141,11 +141,12 @@ always @(posedge clk) begin
     end
     if (pass_last)
       seed <= 0;
-    // ring slot t gets the new value of the cell emitted F+1 clocks earlier,
-    // so each pass moves the board forward by F+1 = 2S slots. N is a multiple
-    // of S, so e mod S just counts up by one either way.
+    // ring slot t gets the new value of the cell emitted D clocks earlier, so
+    // each pass moves the board forward by D = S + 1 slots: e steps by 1 - D
+    // = -S instead of +1. N is a multiple of S, so e mod S holds still then.
     e    <= e_next;
-    crow <= (crow == S - 1) ? 0 : crow + 1'b1;
+    if (!pass_last)
+      crow <= (crow == ROW_LAST) ? 0 : crow + 1'b1;
   end
 end
 
@@ -163,25 +164,47 @@ end
 
 // ----------------- NEXT STATE (Conway rules) -------------------------
 //
-// During a pass the centre cell is win[F] = cell (e - 2S), so its row is
-// e mod S. Cell (centre + o) is win[F - o]. Rows wrap inside each column;
-// columns wrap through the ring.
+// w[i] is the cell emitted from the ring head i clocks ago (w[0] is the head
+// itself). During a pass the centre cell is w[D], and cell (centre + o) is
+// w[D - o]. Rows wrap inside each column and columns wrap through the ring.
+//
+// Ordinary neighbours are at most S + 1 cells away. Wrapping rows needs two
+// cells 2S - 1 away; rather than lengthen the window to 4S - 1 for them:
+//   - bottom row: the top cell of the left column is saved in `tl` when it is
+//     the oldest cell in the window (centre on row 1).
+//   - top row: the bottom cell of the right column has not reached the head
+//     yet, so it is read straight from ring[S - 2]. In the last S - 2 clocks of
+//     a pass that slot has already been rewritten; the cell it needs then was
+//     the bottom-row cell emitted in the first S - 2 clocks, saved in `bsave`.
 
-wire top = (crow == 0);
-wire bot = (crow == S - 1);
+wire [WLEN:0] w = {win, head};
 
-wire n_l  = win[F + S];
-wire n_r  = win[F - S];
-wire n_u  = top ? win[F - (S - 1)]     : win[F + 1];
-wire n_d  = bot ? win[F + (S - 1)]     : win[F - 1];
-wire n_lu = top ? win[F + S - (S - 1)] : win[F + S + 1];
-wire n_ld = bot ? win[F + S + (S - 1)] : win[F + S - 1];
-wire n_ru = top ? win[F - S - (S - 1)] : win[F - S + 1];
-wire n_rd = bot ? win[F - S + (S - 1)] : win[F - S - 1];
+wire [logS-1:0] cen_row = (crow == 0) ? ROW_LAST : crow - 1'b1;   // (e - D) mod S
+wire top = (cen_row == 0);
+wire bot = (cen_row == ROW_LAST);
+
+reg tl, bsave;
+always @(posedge clk) begin
+  if (cen_row == 1)
+    tl <= w[2*D];
+  if (in_pass && pix_x < S - 2 && crow == ROW_LAST)
+    bsave <= head;
+end
+
+wire br = (in_pass && pix_x >= N - S + 2) ? bsave : ring[S - 2];   // bottom of right column
+
+wire n_l  = w[D + S];
+wire n_r  = w[D - S];
+wire n_u  = top ? w[D - (S - 1)] : w[D + 1];
+wire n_d  = bot ? w[D + (S - 1)] : w[D - 1];
+wire n_lu = top ? w[D + 1]       : w[D + S + 1];
+wire n_ld = bot ? tl             : w[D + S - 1];
+wire n_ru = top ? br             : w[D - S + 1];
+wire n_rd = bot ? w[D - 1]       : w[D - S - 1];
 
 wire [3:0] neighbours = {3'b0, n_l } + {3'b0, n_r } + {3'b0, n_u } + {3'b0, n_d }
                       + {3'b0, n_lu} + {3'b0, n_ld} + {3'b0, n_ru} + {3'b0, n_rd};
-wire alive     = win[F];
+wire alive     = w[D];
 wire next_cell = (neighbours == 3) | (alive & (neighbours == 2));
 
 assign ring_in = in_pass ? (pass_rnd ? rng : next_cell) : head;
