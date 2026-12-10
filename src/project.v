@@ -52,6 +52,7 @@ localparam [31:0] SUB_LAST_W = CELL - 1;      // last pixel of a cell
 localparam [31:0] ICON_HI_W  = CELL - 4;      // icon spans pixels 3 .. CELL-4
 localparam [31:0] CORN_HI_W  = CELL - 7;      // corner cut-outs are 4 pixels wide
 localparam [4:0]  SUB_LAST   = SUB_LAST_W[4:0];
+localparam [4:0]  SUB_PEN    = SUB_LAST - 1'b1;                   // second-to-last pixel
 localparam [4:0]  ICON_HI    = ICON_HI_W[4:0];
 localparam [4:0]  CORN_HI    = CORN_HI_W[4:0];
 localparam [31:0] COL_LAST_W = COLS - 1;
@@ -230,25 +231,34 @@ reg [logS-1:0] vrow;
 reg            hin, vin;      // beam is inside the board horizontally / vertically
 reg [COLS-1:0] lb;            // line buffer: lb[0] is the cell under the beam
 reg            cap_on, cap_done;
+reg            cap_line;      // this is a capture line (set up at the end of the line before)
+reg [logS:0]   cap_row;       // row it captures
+reg            cap_r, disp_r; // registered line-buffer shift enables
 
-wire line_end = (pix_x == H_MAX);
-wire v_start  = (pix_y == ((Y0 == 0) ? V_MAX : Y0 - 1));
+wire line_end  = (pix_x == H_MAX);
+wire v_start   = (pix_y == ((Y0 == 0) ? V_MAX : Y0 - 1));
+wire pre_start = (pix_y == ((Y0 == 0) ? V_MAX - 1 : (Y0 == 1) ? V_MAX : Y0 - 2));
 
-// capture line: the line above the board, and the last line of every cell row
-wire          cap_line = v_start | (vin & (vsub == SUB_LAST));
-wire [logS:0] cap_row  = v_start ? 0 : {1'b0, vrow} + 1'b1;
-wire          at_row   = ({1'b0, crow} == cap_row);                  // head is in cap_row
-wire          at_col0  = ({{(logN-logS){1'b0}}, cap_row} == {1'b0, e});  // head is (col 0, cap_row)
-wire          last_col = (e >= N - S);                               // head is in the last column
-wire          cap_shift  = cap_line & ~cap_done & (cap_on | at_col0) & at_row;
-wire          disp_shift = hin & vin & ~cap_line & (hsub == SUB_LAST);
+// Capture lines are the line above the board and the last line of every cell
+// row. Both shift enables are registered, so they reach the COLS line-buffer
+// flops straight from a flop: the capture shifts in win[0] (the head one clock
+// later) and the display shift is decided one pixel early.
+wire at_row     = ({1'b0, crow} == cap_row);                        // head is in cap_row
+wire at_col0    = ({{(logN-logS){1'b0}}, cap_row} == {1'b0, e});    // head is (col 0, cap_row)
+wire last_col   = (e >= N - S);                                     // head is in the last column
+wire cap_shift  = cap_line & ~cap_done & (cap_on | at_col0) & at_row;
+wire disp_early = hin & vin & ~cap_line & (hsub == SUB_PEN);
 
 always @(posedge clk) begin
   if (reset) begin
     hin  <= 0; hsub <= 0; hcol <= 0;
     vin  <= 0; vsub <= 0; vrow <= 0;
     cap_on <= 0; cap_done <= 0;
+    cap_line <= 0; cap_row <= 0; cap_r <= 0; disp_r <= 0;
   end else begin
+    cap_r  <= cap_shift;
+    disp_r <= disp_early;
+
     if (pix_x == X0 - 1 || (X0 == 0 && line_end)) begin
       hin <= 1; hsub <= 0; hcol <= 0;
     end else if (hin) begin
@@ -262,6 +272,8 @@ always @(posedge clk) begin
 
     if (line_end) begin
       cap_on <= 0; cap_done <= 0;
+      cap_line <= pre_start | (vin & (vsub == SUB_PEN));
+      cap_row  <= pre_start ? 0 : {1'b0, vrow} + 1'b1;
       if (v_start) begin
         vin <= 1; vsub <= 0; vrow <= 0;
       end else if (vin) begin
@@ -280,8 +292,8 @@ always @(posedge clk) begin
 end
 
 always @(posedge clk)
-  if (cap_shift | disp_shift)
-    lb <= {cap_shift ? head : lb[0], lb[COLS-1:1]};
+  if (cap_r | disp_r)
+    lb <= {cap_r ? win[0] : lb[0], lb[COLS-1:1]};
 
 wire cell_alive = lb[0];
 
