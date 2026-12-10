@@ -5,7 +5,7 @@
  * SPDX-License-Identifier: Apache-2.0
  *
  * Area-optimised rewrite to fit a single GF180 tile:
- *   - 32x10 toroidal board held in ONE shift ring that rotates every clock
+ *   - 19x19 toroidal board held in ONE shift ring that rotates every clock
  *     (no per-cell write-enable muxes, no second "next state" array)
  *   - the next generation is computed in a single N-clock pass; a short
  *     delay line of recently emitted (old) cells provides the 3x3 window
@@ -29,10 +29,10 @@ module tt_um_mongj_tiny_conway(
 
 // Board is COLS x ROWS, stored column-major: cell index = col * ROWS + row,
 // so the storage stride is S = ROWS. Neither needs to be a power of two.
-parameter COLS = 32, ROWS = 10;               // 32 x 10 board
-parameter CELL = 20;                          // cell size in pixels (8..32)
-parameter X0   = 0;                           // board origin on screen
-parameter Y0   = 140;
+parameter COLS = 19, ROWS = 19;                // 19 x 19 board
+parameter CELL = 25;                          // cell size in pixels (8..32)
+parameter X0   = 82;                           // board origin on screen
+parameter Y0   = 2;
 parameter SEED = 16'h01FE;                    // LFSR value at reset: picks a long-lived first board
 
 localparam N       = COLS * ROWS;
