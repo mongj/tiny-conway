@@ -121,9 +121,19 @@ reg       pass_rnd;           // that pass writes random cells
 // The pass decision is latched one line ahead so it is stable for the whole pass.
 wire arm_line  = (pix_y == GEN_LINE - 1) & (pix_x == 0);
 wire gen_due   = fast | (frame_cnt == 0);
-wire do_pass   = (pix_y == GEN_LINE) & pass_go;
-wire in_pass   = do_pass & (pix_x < N);
-wire pass_last = do_pass & (pix_x == N - 1);
+// The pass runs on pixels 0 .. N-1 of GEN_LINE. Its control signals are
+// decided one pixel early and registered, so they start from flops.
+wire pre_pass = (pix_y == GEN_LINE - 1) & (pix_x == H_MAX);   // pixel before the pass
+wire on_gen   = (pix_y == GEN_LINE);
+reg  in_pass, pass_last;
+reg  bs_win;                  // pass pixel < S - 2: bsave may capture
+reg  hz_win;                  // pass pixel >= N - S + 2: ring[S - 2] was already rewritten
+always @(posedge clk) begin
+  in_pass   <= pass_go & (pre_pass | (on_gen & (pix_x < N - 1)));
+  pass_last <= pass_go & on_gen & (pix_x == N - 2);
+  bs_win    <= pass_go & (pre_pass | (on_gen & (pix_x < S - 3)));
+  hz_win    <= pass_go & on_gen & (pix_x >= N - S + 1) & (pix_x < N - 1);
+end
 
 // e + 1 and e + 1 - D = e - S, both mod N
 wire [logN:0]   e_sum  = {1'b0, e} + (pass_last ? N - S : 1);
@@ -192,11 +202,11 @@ reg tl, bsave;
 always @(posedge clk) begin
   if (cen_row == 1)
     tl <= w[2*D];
-  if (in_pass && pix_x < S - 2 && crow == ROW_LAST)
+  if (bs_win && crow == ROW_LAST)
     bsave <= head;
 end
 
-wire br = (in_pass && pix_x >= N - S + 2) ? bsave : ring[S - 2];   // bottom of right column
+wire br = hz_win ? bsave : ring[S - 2];   // bottom of right column
 
 wire n_l  = w[D + S];
 wire n_r  = w[D - S];
