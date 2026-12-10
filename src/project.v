@@ -33,7 +33,7 @@ parameter COLS = 18, ROWS = 18;                // 18 x 18 board
 parameter CELL = 26;                          // cell size in pixels (8..32)
 parameter X0   = 86;                           // board origin on screen
 parameter Y0   = 6;
-parameter SEED = 16'h01FE;                    // LFSR value at reset: picks a long-lived first board
+parameter SEED = 16'h062C;                    // LFSR value at reset: picks a long-lived first board
 
 localparam N       = COLS * ROWS;
 localparam S       = ROWS;
