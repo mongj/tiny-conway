@@ -9,12 +9,28 @@ You can also include images in this folder and reference them in the markdown. E
 
 ## How it works
 
-Explain how your project works
+Conway's Game of Life on a 20x10 toroidal board, drawn on a 640x480 VGA display (32x32 pixel cells).
+Based on Ciro Cattuto's VGA Game of Life, reworked to fit a single GF180 tile:
+
+- The board is stored column-major in a single 200-bit shift ring that rotates on every clock, so cells need
+  no write-enable muxes and there is no second "next state" array.
+- Once per generation, during vertical blanking, a 200-clock pass computes the next state. A 39-bit delay line
+  of cells that just left the head of the ring holds the 3x3 neighbourhood of the cell being updated. The new
+  value goes back into the tail of the ring. Rows wrap inside each column, and columns wrap through the ring.
+- One 200:1 mux reads the ring for display. It tracks how far the ring has rotated. Small counters track the
+  cell under the beam, so neither the board size nor the cell size has to be a power of two.
+
+On reset the board is seeded from a 16-bit LFSR. Its reset value was chosen so the first board keeps evolving
+for several hundred generations before it settles.
 
 ## How to test
 
-Explain how to use your project
+Connect a TinyVGA PMOD to the output pins and a VGA monitor, set the clock to 25.175 MHz and reset.
+
+- `ui[0]` high pauses the simulation.
+- `ui[1]` high re-seeds the board with random cells on each generation.
+- `ui[2]` high runs one generation per frame (60 Hz) instead of the default 10 Hz.
 
 ## External hardware
 
-List external hardware used in your project (e.g. PMOD, LED display, etc), if any
+TinyVGA PMOD
