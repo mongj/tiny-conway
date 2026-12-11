@@ -10,6 +10,7 @@
  *   - the next generation is computed in a single N-clock pass; a short
  *     delay line of recently emitted (old) cells provides the 3x3 window
  *   - a one-row line buffer feeds the display (no N:1 read mux)
+ *   - ui[7:3] sets a rate of random single-cell flips per generation
  */
 
 `default_nettype none
@@ -65,6 +66,8 @@ localparam [logS-1:0] ROW_LAST = ROW_LAST_W[logS-1:0];
 wire running   = ~ui_in[0];   // ui[0]: pause
 wire randomize =  ui_in[1];   // ui[1]: re-seed the board on the next generation
 wire fast      =  ui_in[2];   // ui[2]: one generation per frame
+// ui[7:3]: perturbation rate. Each generation every cell flips with probability
+// rate / 1024 (0 = off, 31 = about 10 flips per generation on the 18x18 board).
 
 wire hsync, vsync, video_active;
 wire [9:0] pix_x, pix_y;
@@ -74,7 +77,7 @@ wire [1:0] R, G, Bl;
 assign uo_out  = {hsync, Bl[0], G[0], R[0], vsync, Bl[1], G[1], R[1]};
 assign uio_out = 0;
 assign uio_oe  = 0;
-wire _unused_ok = &{ena, ui_in[7:3], uio_in};
+wire _unused_ok = &{ena, uio_in};
 
 // Reset is registered once so its large fan-out starts from a flop rather than
 // straight from the input pad. Everything leaves reset one clock after rst_n.
@@ -117,6 +120,7 @@ reg [2:0] frame_cnt;
 reg       seed;               // pending randomisation (set by reset)
 reg       pass_go;            // a pass runs on the next GEN_LINE
 reg       pass_rnd;           // that pass writes random cells
+reg [4:0] rate;               // perturbation rate, latched with the pass decision
 
 // The pass decision is latched one line ahead so it is stable for the whole pass.
 wire arm_line  = (pix_y == GEN_LINE - 1) & (pix_x == 0);
@@ -145,12 +149,14 @@ always @(posedge clk) begin
     seed      <= 1;
     pass_go   <= 0;
     pass_rnd  <= 0;
+    rate      <= 0;
     e         <= 0;
     crow      <= 0;
   end else begin
     if (arm_line) begin
       pass_go  <= seed | (running & gen_due);
       pass_rnd <= seed | randomize;
+      rate     <= ui_in[7:3];
       if (running)
         frame_cnt <= (frame_cnt == FRAMES_PER_GEN - 1) ? 3'd0 : frame_cnt + 3'd1;
     end
@@ -175,6 +181,32 @@ always @(posedge clk) begin
     lfsr <= SEED;
   else
     lfsr <= {lfsr[14:0], lfsr[15] ^ lfsr[13] ^ lfsr[12] ^ lfsr[10]};
+end
+
+// Perturbations use a second LFSR, so the seed board above is unchanged. It
+// leaps 10 steps per clock: its low 10 bits are 10 fresh bits of the sequence
+// on every clock, so each cell gets its own random number and neighbouring
+// cells' flips are independent. The decision is registered: it is random
+// anyway, and this keeps the compare off the ring input path.
+function [15:0] leap10(input [15:0] s);
+  integer i;
+  begin
+    leap10 = s;
+    for (i = 0; i < 10; i = i + 1)
+      leap10 = {leap10[14:0], leap10[15] ^ leap10[13] ^ leap10[12] ^ leap10[10]};
+  end
+endfunction
+
+reg [15:0] plfsr;
+reg        flip;
+always @(posedge clk) begin
+  if (reset) begin
+    plfsr <= 16'hACE1;
+    flip  <= 0;
+  end else begin
+    plfsr <= leap10(plfsr);
+    flip  <= (plfsr[9:0] < {5'd0, rate});
+  end
 end
 
 // ----------------- NEXT STATE (Conway rules) -------------------------
@@ -222,7 +254,7 @@ wire [3:0] neighbours = {3'b0, n_l } + {3'b0, n_r } + {3'b0, n_u } + {3'b0, n_d 
 wire alive     = w[D];
 wire next_cell = (neighbours == 3) | (alive & (neighbours == 2));
 
-assign ring_in = in_pass ? (pass_rnd ? rng : next_cell) : head;
+assign ring_in = in_pass ? (pass_rnd ? rng : next_cell ^ flip) : head;
 
 // ----------------- DISPLAY -------------------------
 //

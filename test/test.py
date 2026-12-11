@@ -111,7 +111,7 @@ async def test_life(dut):
 
 @cocotb.test()
 async def test_pause_and_randomize(dut):
-    vga = await start(dut, ui=0b101)  # paused, fast
+    vga = await start(dut, ui=0b101 | (31 << 3))  # paused, fast, max perturbation rate
     b1 = await vga.read_board(1)
     b2 = await vga.read_board(2)
     assert b1 == b2, "board changed while paused"
@@ -133,3 +133,17 @@ async def test_slow_mode(dut):
     b7 = await vga.read_board(7)
     assert b1 == b6, "board changed before 6 frames elapsed"
     assert b7 == life(b6), "slow-mode generation does not follow Life rules"
+
+
+@cocotb.test()
+async def test_perturb(dut):
+    rate = 31  # ui[7:3]: each cell flips with probability 31/1024 per generation
+    vga = await start(dut, ui=0b100 | (rate << 3))
+    boards = [await vga.read_board(f) for f in range(1, 9)]
+    flips = []
+    for i in range(1, len(boards)):
+        expect = life(boards[i - 1])
+        flips.append(sum(boards[i][r][c] != expect[r][c] for r in range(ROWS) for c in range(COLS)))
+    dut._log.info(f"flips per generation: {flips} (expected about {COLS * ROWS * rate / 1024:.1f})")
+    assert sum(flips) > 0, "no perturbations at the maximum rate"
+    assert max(flips) <= 30, "too many cells changed: perturbation is not sparse"

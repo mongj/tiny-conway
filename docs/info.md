@@ -28,6 +28,9 @@ Based on Ciro Cattuto's VGA Game of Life, reworked to fit a single GF180 tile:
 On reset the board is seeded from a 16-bit LFSR. Its reset value was chosen so the first board keeps evolving
 for several hundred generations before it settles.
 
+Random perturbations come from a second 16-bit LFSR that leaps 10 steps per clock, so each cell's flip
+decision uses its own 10 fresh random bits and is compared against `ui[7:3]`.
+
 ## How to test
 
 Connect a TinyVGA PMOD to the output pins and a VGA monitor, set the clock to 25.175 MHz and reset.
@@ -35,6 +38,9 @@ Connect a TinyVGA PMOD to the output pins and a VGA monitor, set the clock to 25
 - `ui[0]` high pauses the simulation.
 - `ui[1]` high re-seeds the board with random cells on each generation.
 - `ui[2]` high runs one generation per frame (60 Hz) instead of the default 10 Hz.
+- `ui[7:3]` sets the perturbation rate (0-31). On each generation every cell flips with probability
+  rate/1024, so 0 is plain Life and 31 flips about 10 random cells per generation. This keeps a board
+  from settling without wiping it the way `ui[1]` does.
 
 ## External hardware
 

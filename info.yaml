@@ -27,11 +27,11 @@ pinout:
   ui[0]: "pause"
   ui[1]: "randomize"
   ui[2]: "fast (1 gen/frame)"
-  ui[3]: ""
-  ui[4]: ""
-  ui[5]: ""
-  ui[6]: ""
-  ui[7]: ""
+  ui[3]: "perturb rate bit 0"
+  ui[4]: "perturb rate bit 1"
+  ui[5]: "perturb rate bit 2"
+  ui[6]: "perturb rate bit 3"
+  ui[7]: "perturb rate bit 4"
 
   # Outputs
   uo[0]: "R1"
